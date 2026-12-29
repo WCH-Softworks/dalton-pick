@@ -81,7 +81,7 @@ The app is **free, with no ads, no purchases and no account**. A Ko-fi link in t
 **Problem:** the lens is itself part of the screen. If the app magnified a live screen stream, the stream would include the lens and it would magnify itself.
 
 **Solution: snapshot-on-pull.**
-1. When the user starts pulling the tab, the overlay hides the lens for one frame. The edge tab is drawn away from the capture area.
+1. When the user starts pulling the tab, the overlay hides the lens for a moment and waits until the screen has been redrawn without it, so the lens never photographs itself. The edge tab is drawn away from the capture area.
 2. Capture **one full-screen bitmap**.
 3. Show the lens. It magnifies and samples from the **frozen snapshot**, not from the live screen.
 4. The lens stays open after the finger lifts, so the app underneath **can** scroll or change screen while it is open (found in testing). The lens then takes a new snapshot once things settle: 250 ms after the last scroll or window-change event from the accessibility service, or 700 ms after a touch outside the lens (FLAG_WATCH_OUTSIDE_TOUCH), which also covers apps that send no scroll events and the screen-recording fallback. A slow scroll can outlast those 700 ms, so the fallback also watches for new screen frames after the touch and refreshes again 250 ms after they stop (`SettleWatch`; at most 5 refreshes within 15 s of a touch, so a video doesn't keep the lens blinking). Scrolls in DaltonPick's own screens count too. Each refresh hides the lens for a moment, so it blinks once. Refreshes wait while a finger is on the lens. Tapping the label still refreshes by hand.

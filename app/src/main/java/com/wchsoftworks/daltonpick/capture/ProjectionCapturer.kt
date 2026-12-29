@@ -19,7 +19,8 @@ import android.view.WindowManager
  *
  * The virtual display only produces frames when the screen changes, so we keep the newest
  * frame around. Hiding the overlay before a capture changes the screen, which delivers a
- * fresh frame without the lens in it.
+ * fresh frame without the lens in it. On a busy phone that frame can come late, so a capture waits
+ * for it rather than take the last frame, which would show the lens itself.
  */
 class ProjectionCapturer(private val context: Context, private val projection: MediaProjection) : ScreenCapturer {
     override val name = "Projection"
@@ -38,9 +39,10 @@ class ProjectionCapturer(private val context: Context, private val projection: M
 
     // Only touched on [handler]'s thread.
     private var latest: Image? = null
+    private var latestAt = 0L
     private var pending: Pending? = null
 
-    private class Pending(val start: Long, val onResult: (Result<Snapshot>) -> Unit)
+    private class Pending(val start: Long, val hiddenAt: Long, val onResult: (Result<Snapshot>) -> Unit)
 
     init {
         listenTo(reader)
@@ -68,7 +70,8 @@ class ProjectionCapturer(private val context: Context, private val projection: M
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             latest?.close()
             latest = image
-            pending?.let {
+            latestAt = SystemClock.uptimeMillis()
+            pending?.takeIf { latestAt >= it.hiddenAt }?.let {
                 pending = null
                 deliver(image, it.start, it.onResult)
             }
@@ -97,7 +100,7 @@ class ProjectionCapturer(private val context: Context, private val projection: M
         }
     }
 
-    override fun capture(onResult: (Result<Snapshot>) -> Unit) {
+    override fun capture(hiddenAt: Long, lensWasShowing: Boolean, onResult: (Result<Snapshot>) -> Unit) {
         val start = SystemClock.elapsedRealtime()
         if (released) {
             main.post { onResult(Result.failure(CaptureException(CaptureException.Reason.NO_ACCESS, "screen recording stopped"))) }
@@ -105,17 +108,23 @@ class ProjectionCapturer(private val context: Context, private val projection: M
         }
         handler.post {
             val image = latest
-            if (image != null) {
+            if (image != null && latestAt >= hiddenAt) {
                 deliver(image, start, onResult)
             } else {
-                val request = Pending(start, onResult)
+                val request = Pending(start, hiddenAt, onResult)
                 pending = request
                 handler.postDelayed({
                     if (pending === request) {
                         pending = null
-                        main.post { onResult(Result.failure(CaptureException(CaptureException.Reason.OTHER, "no frame from the screen yet"))) }
+                        val old = latest
+                        if (old != null && !lensWasShowing) {
+                            deliver(old, start, onResult)
+                        } else {
+                            val reason = if (old == null) CaptureException.Reason.OTHER else CaptureException.Reason.NOT_REDRAWN
+                            main.post { onResult(Result.failure(CaptureException(reason, "no new frame from the screen yet"))) }
+                        }
                     }
-                }, FIRST_FRAME_TIMEOUT_MS)
+                }, FRAME_TIMEOUT_MS)
             }
         }
     }
@@ -152,6 +161,6 @@ class ProjectionCapturer(private val context: Context, private val projection: M
     }
 
     companion object {
-        private const val FIRST_FRAME_TIMEOUT_MS = 500L
+        private const val FRAME_TIMEOUT_MS = 500L
     }
 }

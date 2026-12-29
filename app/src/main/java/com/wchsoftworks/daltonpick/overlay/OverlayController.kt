@@ -984,25 +984,56 @@ class OverlayController(
         setOverlayAlpha(0f)
         main.postDelayed(captureTimeout, CAPTURE_TIMEOUT_MS)
 
-        // Wait two frames (plus a short delay) so the hidden overlay has left the screen.
-        val choreographer = Choreographer.getInstance()
-        choreographer.postFrameCallback {
-            choreographer.postFrameCallback { main.postDelayed({ requestCapture(id, then, retriesLeft = MAX_RETRIES) }, EXTRA_CAPTURE_DELAY_MS) }
+        // Once the overlay has drawn itself hidden, wait two frames (plus a short delay) for it to leave the screen.
+        whenDrawn { hiddenAt ->
+            val choreographer = Choreographer.getInstance()
+            choreographer.postFrameCallback {
+                choreographer.postFrameCallback {
+                    main.postDelayed({ requestCapture(id, then, hiddenAt, retriesLeft = MAX_RETRIES) }, EXTRA_CAPTURE_DELAY_MS)
+                }
+            }
         }
     }
 
-    private fun requestCapture(id: Int, then: () -> Unit, retriesLeft: Int) {
+    /**
+     * Calls [then] once the tab and lens have drawn their current state, with the time that happened.
+     * On a busy phone that can take longer than a frame or two. If a window never reports (it isn't
+     * being drawn), goes ahead after [DRAWN_TIMEOUT_MS] with the time of the call.
+     */
+    private fun whenDrawn(then: (Long) -> Unit) {
+        val asked = SystemClock.uptimeMillis()
+        val views = listOfNotNull<View>(tab, lens).filter { it.isAttachedToWindow }
+        var left = views.size
+        var done = false
+        fun finish(at: Long) {
+            if (done) return
+            done = true
+            then(at)
+        }
+        if (left == 0) return finish(asked)
+        for (view in views) {
+            // May be called on the render thread.
+            view.viewTreeObserver.registerFrameCommitCallback {
+                main.post { if (--left == 0) finish(SystemClock.uptimeMillis()) }
+            }
+            view.invalidate()
+        }
+        main.postDelayed({ finish(asked) }, DRAWN_TIMEOUT_MS)
+    }
+
+    private fun requestCapture(id: Int, then: () -> Unit, hiddenAt: Long, retriesLeft: Int) {
         if (id != captureId || !capturing) return
         recordCaptureTime()
-        capturer.capture { result ->
+        capturer.capture(hiddenAt, lensWasShowing = lens != null) { result ->
             if (id != captureId || !capturing) {
                 result.getOrNull()?.recycle()
                 return@capture
             }
-            val error = result.exceptionOrNull()
-            if (error is CaptureException && error.reason == CaptureException.Reason.TOO_SOON && retriesLeft > 0) {
-                // [ScreenCapturer.waitBeforeCaptureMs] should prevent this; if it still happens, wait our turn.
-                main.postDelayed({ requestCapture(id, then, retriesLeft - 1) }, RETRY_DELAY_MS)
+            val reason = (result.exceptionOrNull() as? CaptureException)?.reason
+            val passing = reason == CaptureException.Reason.TOO_SOON || reason == CaptureException.Reason.NOT_REDRAWN
+            if (passing && retriesLeft > 0) {
+                // Too soon for the system (rare, given [ScreenCapturer.waitBeforeCaptureMs]), or no new frame yet.
+                main.postDelayed({ requestCapture(id, then, hiddenAt, retriesLeft - 1) }, RETRY_DELAY_MS)
                 return@capture
             }
             endCapture()
@@ -1071,6 +1102,7 @@ class OverlayController(
         private const val DROP_ZONE_ALPHA = 0.45f
         private const val FLING_DP_PER_S = 1500
         private const val EXTRA_CAPTURE_DELAY_MS = 32L
+        private const val DRAWN_TIMEOUT_MS = 250L
         private const val RETRY_DELAY_MS = 350L
 
         /** Together longer than Android 11's one-second interval. */

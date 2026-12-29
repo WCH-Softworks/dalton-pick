@@ -19,7 +19,8 @@ class A11yCapturer(private val service: AccessibilityService) : ScreenCapturer {
         return (last + minIntervalMs + INTERVAL_MARGIN_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
     }
 
-    override fun capture(onResult: (Result<Snapshot>) -> Unit) {
+    /** The system takes the screenshot now, so it is always newer than the hidden overlay. */
+    override fun capture(hiddenAt: Long, lensWasShowing: Boolean, onResult: (Result<Snapshot>) -> Unit) {
         val start = SystemClock.elapsedRealtime()
         val previous = lastAccepted
         lastAccepted = start

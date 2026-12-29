@@ -24,7 +24,7 @@ android {
         targetSdk = 36
         // CI passes a new, higher code for every release build; local builds stay at 1.
         versionCode = env("DALTONPICK_VERSION_CODE")?.toInt() ?: 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
     }
 
     signingConfigs {

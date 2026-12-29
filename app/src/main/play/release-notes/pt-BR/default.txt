@@ -1,1 +1,1 @@
-Primeira versão de teste do DaltonPick: a lupa da aba lateral que diz o nome das cores e o modo câmera.
+Primeira versão pública. Puxe a aba da borda da tela e uma lupa diz o nome de qualquer cor, em qualquer app. O modo câmera diz o nome das cores de objetos reais.

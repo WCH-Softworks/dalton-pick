@@ -26,7 +26,7 @@ FREE, PRIVATE, OPEN SOURCE
 
 PERMISSIONS, EXPLAINED
 • Display over other apps: shows the tab and the lens on top of other apps.
-• Accessibility service: DaltonPick uses it only to take a screenshot of the screen when you pull out the lens, so it can read the color under the crosshair. It does not read your messages, passwords or what you type, and it never controls your phone for you. You turn it on once in Android settings and can turn it off at any time.
+• Accessibility service: DaltonPick uses it only to take screenshots for the lens, so it can read the color under the crosshair. It takes one when you pull out the lens and, while the lens is open, a new one when you refresh it or when the screen scrolls or changes. It does not read your messages, passwords or what you type, and it never controls your phone for you. You turn it on once in Android settings and can turn it off at any time.
 • Notifications: a small ongoing notification lets you show or hide the tab.
 • Camera (only if you open camera mode): the live image is used on the spot to name colors and is never saved.
 Some apps, such as banking apps, block screenshots. In those apps the lens will tell you it cannot see the content.

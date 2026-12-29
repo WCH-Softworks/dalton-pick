@@ -23,7 +23,7 @@
     <string name="home_setup">Configuração</string>
     <string name="home_more">Mais</string>
     <string name="req_accessibility">Serviço de acessibilidade</string>
-    <string name="req_accessibility_why">Permite que a lupa veja a tela. O DaltonPick só olha quando você puxa a lupa e nunca salva nem envia o que vê.</string>
+    <string name="req_accessibility_why">Permite que a lupa veja a tela. O DaltonPick só olha enquanto a lupa está aberta e nunca salva nem envia o que vê.</string>
     <string name="req_notifications">Notificações</string>
     <string name="req_notifications_why">Adiciona botões de Esconder e Ajustes a uma notificação silenciosa.</string>
     <string name="req_overlay">Sobrepor a outros apps</string>
@@ -104,7 +104,7 @@
     <string name="onb_welcome_privacy">As imagens da tela ficam no seu celular. Elas nunca são salvas nem enviadas.</string>
     <string name="onb_lens_title">Ative a lupa</string>
     <string name="onb_lens_body">Para ver as cores em outros apps, o DaltonPick usa um serviço de acessibilidade.</string>
-    <string name="onb_lens_warning">O Android vai avisar que o serviço pode ver sua tela. O DaltonPick só olha quando você puxa a lupa e nunca salva nem envia o que vê.</string>
+    <string name="onb_lens_warning">O Android vai avisar que o serviço pode ver sua tela. O DaltonPick só olha enquanto a lupa está aberta e nunca salva nem envia o que vê.</string>
     <string name="onb_lens_steps">Nas configurações de acessibilidade, abra o DaltonPick e ative.</string>
     <string name="onb_notifications_title">Controles rápidos</string>
     <string name="onb_notifications_body">Permita as notificações para ter uma notificação silenciosa com botões de Esconder e Ajustes. Você também pode adicionar um bloco nas Configurações rápidas.</string>

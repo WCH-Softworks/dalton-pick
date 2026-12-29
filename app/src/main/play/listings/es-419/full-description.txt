@@ -26,7 +26,7 @@ GRATIS, PRIVADA Y DE CÓDIGO ABIERTO
 
 LOS PERMISOS, EXPLICADOS
 • Mostrar sobre otras aplicaciones: muestra la pestaña y la lupa encima de las demás aplicaciones.
-• Servicio de accesibilidad: DaltonPick lo usa solo para tomar una captura de la pantalla cuando sacas la lupa, y así leer el color que está bajo la mira. No lee tus mensajes, tus contraseñas ni lo que escribes, y nunca controla tu teléfono por ti. Lo activas una sola vez en los ajustes de Android y puedes desactivarlo cuando quieras.
+• Servicio de accesibilidad: DaltonPick lo usa solo para tomar las capturas de pantalla que necesita la lupa, y así leer el color que está bajo la mira. Toma una cuando sacas la lupa y, mientras está abierta, una nueva cuando la actualizas o cuando la pantalla se desplaza o cambia. No lee tus mensajes, tus contraseñas ni lo que escribes, y nunca controla tu teléfono por ti. Lo activas una sola vez en los ajustes de Android y puedes desactivarlo cuando quieras.
 • Notificaciones: una pequeña notificación permanente te permite mostrar u ocultar la pestaña.
 • Cámara (solo si abres el modo cámara): la imagen en vivo se usa al instante para nombrar colores y nunca se guarda.
 Algunas aplicaciones, como las bancarias, bloquean las capturas de pantalla. En ellas, la lupa te avisará que no puede ver el contenido.

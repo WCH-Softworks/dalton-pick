@@ -1,1 +1,1 @@
-First test build of DaltonPick: the edge-tab lens that names colors, and camera mode.
+First public release. Pull the tab from the edge of the screen and a lens names any color in any app. Camera mode names the colors of real objects.

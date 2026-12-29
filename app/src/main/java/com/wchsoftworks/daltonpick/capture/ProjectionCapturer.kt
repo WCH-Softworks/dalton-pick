@@ -56,6 +56,13 @@ class ProjectionCapturer(private val context: Context, private val projection: M
         )
     }
 
+    @Volatile
+    private var frameListener: (() -> Unit)? = null
+
+    override fun setFrameListener(listener: (() -> Unit)?) {
+        frameListener = listener
+    }
+
     private fun listenTo(reader: ImageReader) {
         reader.setOnImageAvailableListener({ r ->
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -65,6 +72,7 @@ class ProjectionCapturer(private val context: Context, private val projection: M
                 pending = null
                 deliver(image, it.start, it.onResult)
             }
+            frameListener?.invoke()
         }, handler)
     }
 

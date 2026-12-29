@@ -40,13 +40,14 @@ class DaltonAccessibilityService : AccessibilityService() {
     /**
      * Only the event type and, for scrolls, the distance scrolled are used, never the content of other
      * apps (canRetrieveWindowContent is off): the lens follows the scroll, and a scroll or a new screen
-     * underneath means its snapshot is out of date.
+     * underneath means its snapshot is out of date. DaltonPick's own screens scroll under the lens
+     * too (the test chart), so their scrolls count; their window changes include the overlay's.
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (event.packageName == packageName) {
             if (event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) Log.i("DaltonPick", "announced: ${event.text.joinToString(" ")}")
-            return
+            if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED ->

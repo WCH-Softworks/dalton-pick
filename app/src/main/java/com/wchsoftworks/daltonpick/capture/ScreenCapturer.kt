@@ -11,6 +11,15 @@ interface ScreenCapturer {
     /** Captures the screen and calls [onResult] on the main thread. */
     fun capture(onResult: (Result<Snapshot>) -> Unit)
 
+    /** How long the system would still refuse a capture for coming too soon after the last one. */
+    fun waitBeforeCaptureMs(): Long = 0L
+
+    /**
+     * Called on a background thread for every frame the screen draws, our own overlay included, on
+     * backends that see frames. Null (the default) costs nothing.
+     */
+    fun setFrameListener(listener: (() -> Unit)?) {}
+
     /** The screen was rotated or resized: drop anything sized for the old screen. */
     fun onScreenChanged() {}
 

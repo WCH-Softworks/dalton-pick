@@ -61,6 +61,12 @@ class OverlayController(
     private val main = Handler(Looper.getMainLooper())
     private val namer = HysteresisNamer()
 
+    /** Screen recording only: finds the end of a scroll from the frames the screen draws. */
+    private val settle = SettleWatch()
+
+    /** The refresh after a touch comes at its fixed time, even if the screen never stops moving (a video). */
+    private var touchRefreshPending = false
+
     private var settings = Settings()
 
     private val tab = EdgeTabView(context, this)
@@ -366,6 +372,7 @@ class OverlayController(
     // --- Auto-dim
 
     private val dimTab = Runnable {
+        settle.ownDrawing(SystemClock.uptimeMillis(), DIM_FADE_MS)
         tab.animate().alpha(DIMMED_ALPHA).setDuration(DIM_FADE_MS).start()
     }
 
@@ -437,6 +444,7 @@ class OverlayController(
 
     fun lensTouchEnded() {
         lensTouched = false
+        settle.ownDrawing(SystemClock.uptimeMillis())
         lens?.alpha = 1f
         if (refreshWaiting) {
             refreshWaiting = false
@@ -467,8 +475,29 @@ class OverlayController(
             lens == null -> Unit
             lensTouched -> refreshWaiting = true
             capturing -> scheduleRefresh(SETTLE_AFTER_SCROLL_MS)
-            else -> refresh()
+            else -> {
+                touchRefreshPending = false
+                val moving = settle.refreshing(SystemClock.uptimeMillis())
+                refresh()
+                // Frames that still arrive move this one to just after the last of them.
+                if (moving) scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
+            }
         }
+    }
+
+    private val onFrame = Runnable {
+        val now = SystemClock.uptimeMillis()
+        if (lens == null || !settle.active(now)) {
+            stopWatchingFrames()
+        } else if (!capturing && !lensTouched && settle.frame(now) && !touchRefreshPending) {
+            scheduleRefresh(SettleWatch.QUIET_MS)
+        }
+    }
+
+    private fun stopWatchingFrames() {
+        settle.stop()
+        capturer.setFrameListener(null)
+        main.removeCallbacks(onFrame)
     }
 
     /** The accessibility service saw another app change screen: nothing stitched so far applies. */
@@ -509,7 +538,13 @@ class OverlayController(
     }
 
     /** A touch landed outside the lens: probably a scroll or tap on the app underneath. */
-    fun onOutsideTouch() = scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
+    fun onOutsideTouch() {
+        if (lens == null) return
+        settle.touched(SystemClock.uptimeMillis())
+        capturer.setFrameListener { main.post(onFrame) }
+        touchRefreshPending = true
+        scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
+    }
 
     private fun scheduleRefresh(delayMs: Long) {
         if (lens == null) return
@@ -753,6 +788,13 @@ class OverlayController(
         val view = lens ?: return
         lens = null
         lensParams = null
+        if (capturing) {
+            // A refresh nobody will see: drop it, so opening the lens again isn't held up behind it.
+            captureId++
+            endCapture()
+        }
+        stopWatchingFrames()
+        touchRefreshPending = false
         val old = content
         content = null
         chain++
@@ -881,6 +923,7 @@ class OverlayController(
 
     private fun updateSample(view: LensView) {
         val c = content ?: return
+        settle.ownDrawing(SystemClock.uptimeMillis())
         val snap = c.snapshot
         val bounds = screen
         val bx = (centerX * c.width / bounds.width()).toInt()
@@ -930,14 +973,21 @@ class OverlayController(
     private fun takeSnapshot(then: () -> Unit) {
         if (capturing) return
         capturing = true
-        setOverlayAlpha(0f)
         val id = ++captureId
+        // Wait out the system's rate limit with the overlay still showing, rather than hidden.
+        val wait = capturer.waitBeforeCaptureMs()
+        if (wait > 0) main.postDelayed({ hideAndCapture(id, then) }, wait) else hideAndCapture(id, then)
+    }
+
+    private fun hideAndCapture(id: Int, then: () -> Unit) {
+        if (id != captureId || !capturing) return
+        setOverlayAlpha(0f)
         main.postDelayed(captureTimeout, CAPTURE_TIMEOUT_MS)
 
         // Wait two frames (plus a short delay) so the hidden overlay has left the screen.
         val choreographer = Choreographer.getInstance()
         choreographer.postFrameCallback {
-            choreographer.postFrameCallback { main.postDelayed({ requestCapture(id, then, retriesLeft = 1) }, EXTRA_CAPTURE_DELAY_MS) }
+            choreographer.postFrameCallback { main.postDelayed({ requestCapture(id, then, retriesLeft = MAX_RETRIES) }, EXTRA_CAPTURE_DELAY_MS) }
         }
     }
 
@@ -951,7 +1001,7 @@ class OverlayController(
             }
             val error = result.exceptionOrNull()
             if (error is CaptureException && error.reason == CaptureException.Reason.TOO_SOON && retriesLeft > 0) {
-                // Android allows about three screenshots a second; a quick refresh just waits its turn.
+                // [ScreenCapturer.waitBeforeCaptureMs] should prevent this; if it still happens, wait our turn.
                 main.postDelayed({ requestCapture(id, then, retriesLeft - 1) }, RETRY_DELAY_MS)
                 return@capture
             }
@@ -976,6 +1026,7 @@ class OverlayController(
     private fun endCapture() {
         capturing = false
         main.removeCallbacks(captureTimeout)
+        settle.ownDrawing(SystemClock.uptimeMillis())
         setOverlayAlpha(1f)
     }
 
@@ -1010,7 +1061,10 @@ class OverlayController(
         /** Scroll events keep coming while content moves; refresh this long after the last one. */
         private const val SETTLE_AFTER_SCROLL_MS = 250L
 
-        /** Without scroll events (fallback host, apps that don't send them), allow for a fling to finish. */
+        /**
+         * Without scroll events (fallback host, apps that don't send them), allow for a fling to finish.
+         * The fallback host also watches the screen's frames for a scroll that lasts longer ([SettleWatch]).
+         */
         private const val SETTLE_AFTER_TOUCH_MS = 700L
 
         private const val DROP_ZONE_DP = 24
@@ -1018,6 +1072,9 @@ class OverlayController(
         private const val FLING_DP_PER_S = 1500
         private const val EXTRA_CAPTURE_DELAY_MS = 32L
         private const val RETRY_DELAY_MS = 350L
+
+        /** Together longer than Android 11's one-second interval. */
+        private const val MAX_RETRIES = 3
         private const val CAPTURE_TIMEOUT_MS = 3000L
 
         /** What scroll events report when the app does not give a distance. */

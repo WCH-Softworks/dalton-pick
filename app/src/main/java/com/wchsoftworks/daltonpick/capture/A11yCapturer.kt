@@ -2,6 +2,7 @@ package com.wchsoftworks.daltonpick.capture
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import android.view.Display
 
@@ -9,8 +10,19 @@ import android.view.Display
 class A11yCapturer(private val service: AccessibilityService) : ScreenCapturer {
     override val name = "A11y"
 
+    /** Android 11 allows one screenshot a second, Android 12 and later three. */
+    private val minIntervalMs = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) 1000L else 333L
+    private var lastAccepted: Long? = null
+
+    override fun waitBeforeCaptureMs(): Long {
+        val last = lastAccepted ?: return 0L
+        return (last + minIntervalMs + INTERVAL_MARGIN_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    }
+
     override fun capture(onResult: (Result<Snapshot>) -> Unit) {
         val start = SystemClock.elapsedRealtime()
+        val previous = lastAccepted
+        lastAccepted = start
         service.takeScreenshot(
             Display.DEFAULT_DISPLAY,
             service.mainExecutor,
@@ -31,6 +43,10 @@ class A11yCapturer(private val service: AccessibilityService) : ScreenCapturer {
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    // A refused request doesn't restart the system's interval.
+                    if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && lastAccepted == start) {
+                        lastAccepted = previous
+                    }
                     onResult(Result.failure(toException(errorCode)))
                 }
             },
@@ -47,5 +63,10 @@ class A11yCapturer(private val service: AccessibilityService) : ScreenCapturer {
         AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY ->
             CaptureException(CaptureException.Reason.OTHER, "invalid display")
         else -> CaptureException(CaptureException.Reason.OTHER, "error $code")
+    }
+
+    private companion object {
+        /** The system's clock starts a little after our call. */
+        const val INTERVAL_MARGIN_MS = 30L
     }
 }

@@ -26,6 +26,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.wchsoftworks.daltonpick.R
+import com.wchsoftworks.daltonpick.capture.Area
 import com.wchsoftworks.daltonpick.capture.CaptureException
 import com.wchsoftworks.daltonpick.capture.ScreenCapturer
 import com.wchsoftworks.daltonpick.capture.Snapshot
@@ -60,9 +61,6 @@ class OverlayController(
     private val density = context.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private val namer = HysteresisNamer()
-
-    /** Screen recording only: finds the end of a scroll from the frames the screen draws. */
-    private val settle = SettleWatch()
 
     /** The refresh after a touch comes at its fixed time, even if the screen never stops moving (a video). */
     private var touchRefreshPending = false
@@ -125,6 +123,9 @@ class OverlayController(
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
+        // We place windows in whole-screen coordinates; without this, Android shifts them by a
+        // navigation bar on the left (landscape, 3-button navigation).
+        fitInsetsTypes = 0
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
@@ -218,7 +219,8 @@ class OverlayController(
 
     // --- Edge tab
 
-    private fun dockedX(right: Boolean) = if (right) screen.width() - tabWidthPx else 0
+    /** Beside a navigation bar on that edge, not under it: a screen-recording overlay gets no touches there. */
+    private fun dockedX(right: Boolean) = if (right) screen.width() - bars.right - tabWidthPx else bars.left
 
     private fun tabYRange(): IntRange {
         val s = safe
@@ -299,7 +301,7 @@ class OverlayController(
         val gap = (4 * density).toInt()
         val params = overlayParams(view.measuredWidth, view.measuredHeight).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            x = if (onRight) dockedX(true) - width - gap else tabWidthPx + gap
+            x = if (onRight) dockedX(true) - width - gap else dockedX(false) + tabWidthPx + gap
             y = tabParams.y + (tabHeightPx - height) / 2
         }
         if (!addWindow(view, params)) return
@@ -372,7 +374,6 @@ class OverlayController(
     // --- Auto-dim
 
     private val dimTab = Runnable {
-        settle.ownDrawing(SystemClock.uptimeMillis(), DIM_FADE_MS)
         tab.animate().alpha(DIMMED_ALPHA).setDuration(DIM_FADE_MS).start()
     }
 
@@ -444,7 +445,6 @@ class OverlayController(
 
     fun lensTouchEnded() {
         lensTouched = false
-        settle.ownDrawing(SystemClock.uptimeMillis())
         lens?.alpha = 1f
         if (refreshWaiting) {
             refreshWaiting = false
@@ -455,7 +455,7 @@ class OverlayController(
     /** The lens centre is at the tab's edge: releasing it there puts it away. */
     fun inDropZone(): Boolean {
         val zone = DROP_ZONE_DP * density
-        return if (onRight) centerX >= screen.width() - zone else centerX <= zone
+        return if (onRight) centerX >= screen.width() - bars.right - zone else centerX <= bars.left + zone
     }
 
     fun isFlingTowardTab(velocityX: Float): Boolean {
@@ -477,27 +477,48 @@ class OverlayController(
             capturing -> scheduleRefresh(SETTLE_AFTER_SCROLL_MS)
             else -> {
                 touchRefreshPending = false
-                val moving = settle.refreshing(SystemClock.uptimeMillis())
                 refresh()
-                // Frames that still arrive move this one to just after the last of them.
-                if (moving) scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
             }
         }
     }
 
+    // Screen recording only: no scroll events there, but every frame the screen draws is seen. Once
+    // frames stop, the newest is compared with the lens's snapshot, leaving out our own windows. So the
+    // lens's own redraws never count, and nothing blinks unless the app underneath really moved.
+
+    private val checkMoved = Runnable { refreshIfMoved() }
+
     private val onFrame = Runnable {
-        val now = SystemClock.uptimeMillis()
-        if (lens == null || !settle.active(now)) {
-            stopWatchingFrames()
-        } else if (!capturing && !lensTouched && settle.frame(now) && !touchRefreshPending) {
-            scheduleRefresh(SettleWatch.QUIET_MS)
+        if (lens != null && !touchRefreshPending) checkMovedSoon()
+    }
+
+    private fun checkMovedSoon() {
+        main.removeCallbacks(checkMoved)
+        main.postDelayed(checkMoved, SETTLE_AFTER_SCROLL_MS)
+    }
+
+    private fun refreshIfMoved() {
+        if (lens == null || touchRefreshPending) return
+        if (capturing || lensTouched) return checkMovedSoon()
+        val snap = content?.snapshot ?: return
+        pin(snap)
+        capturer.movedSince(snap, listOfNotNull(areaOf(tab), lens?.let(::areaOf))) { moved ->
+            val current = lens != null && snap === content?.snapshot
+            unpin(snap)
+            if (!moved || !current || touchRefreshPending) return@movedSince
+            if (capturing || lensTouched) checkMovedSoon() else refresh()
         }
     }
 
+    private fun areaOf(view: View): Area {
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        return Area(at[0], at[1], at[0] + view.width, at[1] + view.height)
+    }
+
     private fun stopWatchingFrames() {
-        settle.stop()
         capturer.setFrameListener(null)
         main.removeCallbacks(onFrame)
+        main.removeCallbacks(checkMoved)
     }
 
     /** The accessibility service saw another app change screen: nothing stitched so far applies. */
@@ -540,7 +561,6 @@ class OverlayController(
     /** A touch landed outside the lens: probably a scroll or tap on the app underneath. */
     fun onOutsideTouch() {
         if (lens == null) return
-        settle.touched(SystemClock.uptimeMillis())
         capturer.setFrameListener { main.post(onFrame) }
         touchRefreshPending = true
         scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
@@ -923,7 +943,6 @@ class OverlayController(
 
     private fun updateSample(view: LensView) {
         val c = content ?: return
-        settle.ownDrawing(SystemClock.uptimeMillis())
         val snap = c.snapshot
         val bounds = screen
         val bx = (centerX * c.width / bounds.width()).toInt()
@@ -1057,7 +1076,6 @@ class OverlayController(
     private fun endCapture() {
         capturing = false
         main.removeCallbacks(captureTimeout)
-        settle.ownDrawing(SystemClock.uptimeMillis())
         setOverlayAlpha(1f)
     }
 
@@ -1094,7 +1112,7 @@ class OverlayController(
 
         /**
          * Without scroll events (fallback host, apps that don't send them), allow for a fling to finish.
-         * The fallback host also watches the screen's frames for a scroll that lasts longer ([SettleWatch]).
+         * The fallback host also watches the screen's frames for a scroll that lasts longer ([refreshIfMoved]).
          */
         private const val SETTLE_AFTER_TOUCH_MS = 700L
 

@@ -129,6 +129,23 @@ class ProjectionCapturer(private val context: Context, private val projection: M
         }
     }
 
+    override fun movedSince(snapshot: Snapshot, overlay: List<Area>, onResult: (Boolean) -> Unit) {
+        val posted = handler.post {
+            val image = latest
+            val old = snapshot.bitmap
+            val moved = image != null && image.width == old.width && image.height == old.height && runCatching {
+                val plane = image.planes[0]
+                val bytes = plane.buffer
+                ScreenDiff.moved(old.width, old.height, overlay, before = old::getPixel) { x, y ->
+                    val i = y * plane.rowStride + x * plane.pixelStride
+                    (bytes[i].toInt() and 0xFF shl 16) or (bytes[i + 1].toInt() and 0xFF shl 8) or (bytes[i + 2].toInt() and 0xFF)
+                }
+            }.getOrDefault(false)
+            main.post { onResult(moved) }
+        }
+        if (!posted) onResult(false)
+    }
+
     private fun deliver(image: Image, start: Long, onResult: (Result<Snapshot>) -> Unit) {
         val result = runCatching { Snapshot(image.toBitmap(), SystemClock.elapsedRealtime() - start, name) }
         main.post { onResult(result) }

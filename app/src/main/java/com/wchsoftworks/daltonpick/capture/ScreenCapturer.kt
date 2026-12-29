@@ -25,6 +25,12 @@ interface ScreenCapturer {
      */
     fun setFrameListener(listener: (() -> Unit)?) {}
 
+    /**
+     * Whether the app underneath moved since [snapshot] was taken, going by the newest frame outside
+     * the [overlay] areas. Calls [onResult] on the main thread; false on backends that see no frames.
+     */
+    fun movedSince(snapshot: Snapshot, overlay: List<Area>, onResult: (Boolean) -> Unit) = onResult(false)
+
     /** The screen was rotated or resized: drop anything sized for the old screen. */
     fun onScreenChanged() {}
 

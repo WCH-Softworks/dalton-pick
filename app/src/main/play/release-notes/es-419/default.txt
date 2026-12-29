@@ -1,1 +1,1 @@
-Primera versión de prueba de DaltonPick: la lupa de la pestaña lateral que nombra colores y el modo cámara.
+Primera versión pública. Desliza la pestaña del borde de la pantalla y una lupa te dice el nombre de cualquier color, en cualquier app. El modo cámara nombra los colores de objetos reales.

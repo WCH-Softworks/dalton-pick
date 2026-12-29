@@ -24,7 +24,7 @@
     <string name="home_setup">Setup</string>
     <string name="home_more">More</string>
     <string name="req_accessibility">Accessibility service</string>
-    <string name="req_accessibility_why">Lets the lens see the screen. DaltonPick only looks when you pull the lens, and never saves or sends what it sees.</string>
+    <string name="req_accessibility_why">Lets the lens see the screen. DaltonPick only looks while the lens is open, and never saves or sends what it sees.</string>
     <string name="req_notifications">Notifications</string>
     <string name="req_notifications_why">Adds Hide and Settings buttons to a quiet notification.</string>
     <string name="req_overlay">Display over other apps</string>
@@ -105,7 +105,7 @@
     <string name="onb_welcome_privacy">Screen images stay on your phone. They are never saved or sent anywhere.</string>
     <string name="onb_lens_title">Turn on the lens</string>
     <string name="onb_lens_body">To see colors in other apps, DaltonPick uses an accessibility service.</string>
-    <string name="onb_lens_warning">Android will warn that the service can see your screen. DaltonPick only looks when you pull the lens, and never saves or sends what it sees.</string>
+    <string name="onb_lens_warning">Android will warn that the service can see your screen. DaltonPick only looks while the lens is open, and never saves or sends what it sees.</string>
     <string name="onb_lens_steps">In Accessibility settings, open DaltonPick and turn it on.</string>
     <string name="onb_notifications_title">Quick controls</string>
     <string name="onb_notifications_body">Allow notifications to get a quiet notification with Hide and Settings buttons. You can also add a Quick Settings tile.</string>

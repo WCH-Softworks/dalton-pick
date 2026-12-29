@@ -26,7 +26,7 @@ GRÁTIS, PRIVADO E DE CÓDIGO ABERTO
 
 PERMISSÕES EXPLICADAS
 • Exibir sobre outros apps: mostra a aba e a lupa por cima dos outros apps.
-• Serviço de acessibilidade: o DaltonPick usa só para tirar uma captura da tela quando você puxa a lupa, e assim ler a cor que está sob a mira. Ele não lê suas mensagens, senhas ou o que você digita, e nunca controla o celular por você. Você ativa uma única vez nas configurações do Android e pode desativar quando quiser.
+• Serviço de acessibilidade: o DaltonPick usa só para fazer as capturas de tela de que a lupa precisa, e assim ler a cor que está sob a mira. Ele faz uma quando você puxa a lupa e, enquanto ela está aberta, uma nova quando você a atualiza ou quando a tela rola ou muda. Ele não lê suas mensagens, senhas ou o que você digita, e nunca controla o celular por você. Você ativa uma única vez nas configurações do Android e pode desativar quando quiser.
 • Notificações: uma pequena notificação fixa permite mostrar ou esconder a aba.
 • Câmera (somente se você abrir o modo câmera): a imagem ao vivo é usada na hora para dar nome às cores e nunca é salva.
 Alguns apps, como os de banco, bloqueiam capturas de tela. Neles, a lupa avisa que não consegue ver o conteúdo.

@@ -210,6 +210,11 @@ class OverlayController(
     fun onScreenChanged() {
         dismissLens(animated = false)
         capturer.onScreenChanged()
+        redockTab()
+    }
+
+    /** Puts the tab where its saved position falls on the screen as it is now. */
+    fun redockTab() {
         if (!showing) return
         snapAnimator?.cancel()
         tabParams.y = tabYFromFraction(settings.tabPosition)

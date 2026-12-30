@@ -133,11 +133,28 @@ class OverlayController(
     private fun addWindow(view: View, params: WindowManager.LayoutParams): Boolean = try {
         wm.addView(view, params)
         true
+    } catch (e: IllegalStateException) {
+        // Already added: the window is there, so nothing was refused.
+        Log.w(TAG, "window already added", e)
+        relayout(view, params)
+        true
     } catch (e: RuntimeException) {
         // BadTokenException or SecurityException: the overlay permission is gone.
         Log.w(TAG, "overlay window refused", e)
         onWindowsLost()
         false
+    }
+
+    /**
+     * Takes a window away, even one added so recently that it isn't attached yet: left alone, that one
+     * would still appear. Ignores a window the system has already taken away.
+     */
+    private fun removeWindow(view: View) {
+        try {
+            wm.removeView(view)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "window already gone", e)
+        }
     }
 
     /** Moves or resizes a window, ignoring one the system has already taken away. */
@@ -197,7 +214,7 @@ class OverlayController(
         main.removeCallbacks(dimTab)
         removePullHint()
         snapAnimator?.cancel()
-        if (showing && tab.isAttachedToWindow) wm.removeView(tab)
+        if (showing) removeWindow(tab)
         showing = false
     }
 
@@ -318,7 +335,7 @@ class OverlayController(
 
     private fun removePullHint() {
         main.removeCallbacks(hidePullHint)
-        pullHint?.let { if (it.isAttachedToWindow) wm.removeView(it) }
+        pullHint?.let(::removeWindow)
         pullHint = null
     }
 
@@ -833,7 +850,7 @@ class OverlayController(
         lastAnnounced = null
 
         val release = Runnable {
-            if (view.isAttachedToWindow) wm.removeView(view)
+            removeWindow(view)
             old?.let {
                 it.clear()
                 release(it.snapshot)
@@ -867,7 +884,7 @@ class OverlayController(
     private fun rebuildLens() {
         val old = lens ?: return
         old.animate().cancel()
-        if (old.isAttachedToWindow) wm.removeView(old)
+        removeWindow(old)
         lens = null
         lensParams = null
         showLens()

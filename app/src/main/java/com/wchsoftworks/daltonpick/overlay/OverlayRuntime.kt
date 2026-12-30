@@ -53,6 +53,7 @@ class OverlayRuntime(
     private val main = Handler(Looper.getMainLooper())
     private val displays = context.getSystemService(DisplayManager::class.java)
     private var rotation = currentRotation()
+    private val redock = Runnable { controller.redockTab() }
 
     private fun currentRotation() = displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0
 
@@ -74,7 +75,6 @@ class OverlayRuntime(
             main.postDelayed(redock, BARS_MOVED_MS)
         }
     }
-    private val redock = Runnable { controller.redockTab() }
 
     fun start() {
         // Only one host at a time: turning on the accessibility service retires the fallback.

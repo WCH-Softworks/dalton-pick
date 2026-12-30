@@ -26,6 +26,7 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.wchsoftworks.daltonpick.R
+import com.wchsoftworks.daltonpick.capture.Area
 import com.wchsoftworks.daltonpick.capture.CaptureException
 import com.wchsoftworks.daltonpick.capture.ScreenCapturer
 import com.wchsoftworks.daltonpick.capture.Snapshot
@@ -60,6 +61,9 @@ class OverlayController(
     private val density = context.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private val namer = HysteresisNamer()
+
+    /** The refresh after a touch comes at its fixed time, even if the screen never stops moving (a video). */
+    private var touchRefreshPending = false
 
     private var settings = Settings()
 
@@ -119,6 +123,9 @@ class OverlayController(
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
+        // We place windows in whole-screen coordinates; without this, Android shifts them by a
+        // navigation bar on the left (landscape, 3-button navigation).
+        fitInsetsTypes = 0
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
     }
 
@@ -126,11 +133,28 @@ class OverlayController(
     private fun addWindow(view: View, params: WindowManager.LayoutParams): Boolean = try {
         wm.addView(view, params)
         true
+    } catch (e: IllegalStateException) {
+        // Already added: the window is there, so nothing was refused.
+        Log.w(TAG, "window already added", e)
+        relayout(view, params)
+        true
     } catch (e: RuntimeException) {
         // BadTokenException or SecurityException: the overlay permission is gone.
         Log.w(TAG, "overlay window refused", e)
         onWindowsLost()
         false
+    }
+
+    /**
+     * Takes a window away, even one added so recently that it isn't attached yet: left alone, that one
+     * would still appear. Ignores a window the system has already taken away.
+     */
+    private fun removeWindow(view: View) {
+        try {
+            wm.removeView(view)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "window already gone", e)
+        }
     }
 
     /** Moves or resizes a window, ignoring one the system has already taken away. */
@@ -190,7 +214,7 @@ class OverlayController(
         main.removeCallbacks(dimTab)
         removePullHint()
         snapAnimator?.cancel()
-        if (showing && tab.isAttachedToWindow) wm.removeView(tab)
+        if (showing) removeWindow(tab)
         showing = false
     }
 
@@ -203,6 +227,11 @@ class OverlayController(
     fun onScreenChanged() {
         dismissLens(animated = false)
         capturer.onScreenChanged()
+        redockTab()
+    }
+
+    /** Puts the tab where its saved position falls on the screen as it is now. */
+    fun redockTab() {
         if (!showing) return
         snapAnimator?.cancel()
         tabParams.y = tabYFromFraction(settings.tabPosition)
@@ -212,7 +241,8 @@ class OverlayController(
 
     // --- Edge tab
 
-    private fun dockedX(right: Boolean) = if (right) screen.width() - tabWidthPx else 0
+    /** Beside a navigation bar on that edge, not under it: a screen-recording overlay gets no touches there. */
+    private fun dockedX(right: Boolean) = if (right) screen.width() - bars.right - tabWidthPx else bars.left
 
     private fun tabYRange(): IntRange {
         val s = safe
@@ -293,7 +323,7 @@ class OverlayController(
         val gap = (4 * density).toInt()
         val params = overlayParams(view.measuredWidth, view.measuredHeight).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            x = if (onRight) dockedX(true) - width - gap else tabWidthPx + gap
+            x = if (onRight) dockedX(true) - width - gap else dockedX(false) + tabWidthPx + gap
             y = tabParams.y + (tabHeightPx - height) / 2
         }
         if (!addWindow(view, params)) return
@@ -305,7 +335,7 @@ class OverlayController(
 
     private fun removePullHint() {
         main.removeCallbacks(hidePullHint)
-        pullHint?.let { if (it.isAttachedToWindow) wm.removeView(it) }
+        pullHint?.let(::removeWindow)
         pullHint = null
     }
 
@@ -447,7 +477,7 @@ class OverlayController(
     /** The lens centre is at the tab's edge: releasing it there puts it away. */
     fun inDropZone(): Boolean {
         val zone = DROP_ZONE_DP * density
-        return if (onRight) centerX >= screen.width() - zone else centerX <= zone
+        return if (onRight) centerX >= screen.width() - bars.right - zone else centerX <= bars.left + zone
     }
 
     fun isFlingTowardTab(velocityX: Float): Boolean {
@@ -467,8 +497,50 @@ class OverlayController(
             lens == null -> Unit
             lensTouched -> refreshWaiting = true
             capturing -> scheduleRefresh(SETTLE_AFTER_SCROLL_MS)
-            else -> refresh()
+            else -> {
+                touchRefreshPending = false
+                refresh()
+            }
         }
+    }
+
+    // Screen recording only: no scroll events there, but every frame the screen draws is seen. Once
+    // frames stop, the newest is compared with the lens's snapshot, leaving out our own windows. So the
+    // lens's own redraws never count, and nothing blinks unless the app underneath really moved.
+
+    private val checkMoved = Runnable { refreshIfMoved() }
+
+    private val onFrame = Runnable {
+        if (lens != null && !touchRefreshPending) checkMovedSoon()
+    }
+
+    private fun checkMovedSoon() {
+        main.removeCallbacks(checkMoved)
+        main.postDelayed(checkMoved, SETTLE_AFTER_SCROLL_MS)
+    }
+
+    private fun refreshIfMoved() {
+        if (lens == null || touchRefreshPending) return
+        if (capturing || lensTouched) return checkMovedSoon()
+        val snap = content?.snapshot ?: return
+        pin(snap)
+        capturer.movedSince(snap, listOfNotNull(areaOf(tab), lens?.let(::areaOf))) { moved ->
+            val current = lens != null && snap === content?.snapshot
+            unpin(snap)
+            if (!moved || !current || touchRefreshPending) return@movedSince
+            if (capturing || lensTouched) checkMovedSoon() else refresh()
+        }
+    }
+
+    private fun areaOf(view: View): Area {
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        return Area(at[0], at[1], at[0] + view.width, at[1] + view.height)
+    }
+
+    private fun stopWatchingFrames() {
+        capturer.setFrameListener(null)
+        main.removeCallbacks(onFrame)
+        main.removeCallbacks(checkMoved)
     }
 
     /** The accessibility service saw another app change screen: nothing stitched so far applies. */
@@ -509,7 +581,12 @@ class OverlayController(
     }
 
     /** A touch landed outside the lens: probably a scroll or tap on the app underneath. */
-    fun onOutsideTouch() = scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
+    fun onOutsideTouch() {
+        if (lens == null) return
+        capturer.setFrameListener { main.post(onFrame) }
+        touchRefreshPending = true
+        scheduleRefresh(SETTLE_AFTER_TOUCH_MS)
+    }
 
     private fun scheduleRefresh(delayMs: Long) {
         if (lens == null) return
@@ -753,6 +830,13 @@ class OverlayController(
         val view = lens ?: return
         lens = null
         lensParams = null
+        if (capturing) {
+            // A refresh nobody will see: drop it, so opening the lens again isn't held up behind it.
+            captureId++
+            endCapture()
+        }
+        stopWatchingFrames()
+        touchRefreshPending = false
         val old = content
         content = null
         chain++
@@ -766,7 +850,7 @@ class OverlayController(
         lastAnnounced = null
 
         val release = Runnable {
-            if (view.isAttachedToWindow) wm.removeView(view)
+            removeWindow(view)
             old?.let {
                 it.clear()
                 release(it.snapshot)
@@ -800,7 +884,7 @@ class OverlayController(
     private fun rebuildLens() {
         val old = lens ?: return
         old.animate().cancel()
-        if (old.isAttachedToWindow) wm.removeView(old)
+        removeWindow(old)
         lens = null
         lensParams = null
         showLens()
@@ -930,29 +1014,67 @@ class OverlayController(
     private fun takeSnapshot(then: () -> Unit) {
         if (capturing) return
         capturing = true
-        setOverlayAlpha(0f)
         val id = ++captureId
+        // Wait out the system's rate limit with the overlay still showing, rather than hidden.
+        val wait = capturer.waitBeforeCaptureMs()
+        if (wait > 0) main.postDelayed({ hideAndCapture(id, then) }, wait) else hideAndCapture(id, then)
+    }
+
+    private fun hideAndCapture(id: Int, then: () -> Unit) {
+        if (id != captureId || !capturing) return
+        setOverlayAlpha(0f)
         main.postDelayed(captureTimeout, CAPTURE_TIMEOUT_MS)
 
-        // Wait two frames (plus a short delay) so the hidden overlay has left the screen.
-        val choreographer = Choreographer.getInstance()
-        choreographer.postFrameCallback {
-            choreographer.postFrameCallback { main.postDelayed({ requestCapture(id, then, retriesLeft = 1) }, EXTRA_CAPTURE_DELAY_MS) }
+        // Once the overlay has drawn itself hidden, wait two frames (plus a short delay) for it to leave the screen.
+        whenDrawn { hiddenAt ->
+            val choreographer = Choreographer.getInstance()
+            choreographer.postFrameCallback {
+                choreographer.postFrameCallback {
+                    main.postDelayed({ requestCapture(id, then, hiddenAt, retriesLeft = MAX_RETRIES) }, EXTRA_CAPTURE_DELAY_MS)
+                }
+            }
         }
     }
 
-    private fun requestCapture(id: Int, then: () -> Unit, retriesLeft: Int) {
+    /**
+     * Calls [then] once the tab and lens have drawn their current state, with the time that happened.
+     * On a busy phone that can take longer than a frame or two. If a window never reports (it isn't
+     * being drawn), goes ahead after [DRAWN_TIMEOUT_MS] with the time of the call.
+     */
+    private fun whenDrawn(then: (Long) -> Unit) {
+        val asked = SystemClock.uptimeMillis()
+        val views = listOfNotNull<View>(tab, lens).filter { it.isAttachedToWindow }
+        var left = views.size
+        var done = false
+        fun finish(at: Long) {
+            if (done) return
+            done = true
+            then(at)
+        }
+        if (left == 0) return finish(asked)
+        for (view in views) {
+            // May be called on the render thread.
+            view.viewTreeObserver.registerFrameCommitCallback {
+                main.post { if (--left == 0) finish(SystemClock.uptimeMillis()) }
+            }
+            view.invalidate()
+        }
+        main.postDelayed({ finish(asked) }, DRAWN_TIMEOUT_MS)
+    }
+
+    private fun requestCapture(id: Int, then: () -> Unit, hiddenAt: Long, retriesLeft: Int) {
         if (id != captureId || !capturing) return
         recordCaptureTime()
-        capturer.capture { result ->
+        capturer.capture(hiddenAt, lensWasShowing = lens != null) { result ->
             if (id != captureId || !capturing) {
                 result.getOrNull()?.recycle()
                 return@capture
             }
-            val error = result.exceptionOrNull()
-            if (error is CaptureException && error.reason == CaptureException.Reason.TOO_SOON && retriesLeft > 0) {
-                // Android allows about three screenshots a second; a quick refresh just waits its turn.
-                main.postDelayed({ requestCapture(id, then, retriesLeft - 1) }, RETRY_DELAY_MS)
+            val reason = (result.exceptionOrNull() as? CaptureException)?.reason
+            val passing = reason == CaptureException.Reason.TOO_SOON || reason == CaptureException.Reason.NOT_REDRAWN
+            if (passing && retriesLeft > 0) {
+                // Too soon for the system (rare, given [ScreenCapturer.waitBeforeCaptureMs]), or no new frame yet.
+                main.postDelayed({ requestCapture(id, then, hiddenAt, retriesLeft - 1) }, RETRY_DELAY_MS)
                 return@capture
             }
             endCapture()
@@ -1010,14 +1132,21 @@ class OverlayController(
         /** Scroll events keep coming while content moves; refresh this long after the last one. */
         private const val SETTLE_AFTER_SCROLL_MS = 250L
 
-        /** Without scroll events (fallback host, apps that don't send them), allow for a fling to finish. */
+        /**
+         * Without scroll events (fallback host, apps that don't send them), allow for a fling to finish.
+         * The fallback host also watches the screen's frames for a scroll that lasts longer ([refreshIfMoved]).
+         */
         private const val SETTLE_AFTER_TOUCH_MS = 700L
 
         private const val DROP_ZONE_DP = 24
         private const val DROP_ZONE_ALPHA = 0.45f
         private const val FLING_DP_PER_S = 1500
         private const val EXTRA_CAPTURE_DELAY_MS = 32L
+        private const val DRAWN_TIMEOUT_MS = 250L
         private const val RETRY_DELAY_MS = 350L
+
+        /** Together longer than Android 11's one-second interval. */
+        private const val MAX_RETRIES = 3
         private const val CAPTURE_TIMEOUT_MS = 3000L
 
         /** What scroll events report when the app does not give a distance. */

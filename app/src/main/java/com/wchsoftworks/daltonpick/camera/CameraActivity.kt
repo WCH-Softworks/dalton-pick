@@ -34,6 +34,7 @@ class CameraActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        OverlayRuntime.cameraInFront.value = false
+        // On a turn, the new instance is about to start: don't flash the tab in between.
+        if (!isChangingConfigurations) OverlayRuntime.cameraInFront.value = false
     }
 }

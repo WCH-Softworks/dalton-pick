@@ -3,7 +3,11 @@ package com.wchsoftworks.daltonpick.overlay
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.TileService
+import android.view.Display
 import android.widget.Toast
 import com.wchsoftworks.daltonpick.OverlayNotification
 import com.wchsoftworks.daltonpick.R
@@ -46,6 +50,32 @@ class OverlayRuntime(
         },
     )
 
+    private val main = Handler(Looper.getMainLooper())
+    private val displays = context.getSystemService(DisplayManager::class.java)
+    private var rotation = currentRotation()
+    private val redock = Runnable { controller.redockTab() }
+
+    private fun currentRotation() = displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0
+
+    /**
+     * Turning the phone straight from one sideways position to the other keeps the screen's size and
+     * orientation, so hosts get no configuration change, but a navigation bar switches sides.
+     */
+    private val rotationListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            val now = currentRotation()
+            if (now == rotation) return
+            rotation = now
+            controller.onScreenChanged()
+            // The bars can take their new places a little after the display reports the turn.
+            main.removeCallbacks(redock)
+            main.postDelayed(redock, BARS_MOVED_MS)
+        }
+    }
+
     fun start() {
         // Only one host at a time: turning on the accessibility service retires the fallback.
         active?.let {
@@ -53,6 +83,7 @@ class OverlayRuntime(
             it.onEnded()
         }
         active = this
+        displays.registerDisplayListener(rotationListener, main)
         runningHost.value = capturer.name
         scope.launch {
             combine(repo.flow, cameraInFront) { settings, paused -> settings to paused }.collect { (settings, paused) ->
@@ -77,6 +108,8 @@ class OverlayRuntime(
             active = null
             runningHost.value = null
         }
+        displays.unregisterDisplayListener(rotationListener)
+        main.removeCallbacks(redock)
         scope.cancel()
         controller.destroy()
         capturer.release()
@@ -85,6 +118,8 @@ class OverlayRuntime(
     }
 
     companion object {
+        private const val BARS_MOVED_MS = 500L
+
         /** The running host, or null when neither backend is up. The tile and main screen read this. */
         @Volatile
         var active: OverlayRuntime? = null
